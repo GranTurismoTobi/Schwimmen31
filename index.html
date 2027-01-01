@@ -904,6 +904,36 @@
 @media (prefers-reduced-motion:reduce){#gameScreen #scoreboardStrip>.player-chip.active{animation:none!important}}
 #gameScreen #scoreboardStrip>*{align-content:center;justify-content:center}
 </style>
+<style>
+        .fire-show { position: fixed; inset: 0; z-index: 130; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #fff; text-align: center; background: radial-gradient(circle at 50% 110%, #f97316, #7f1d1d 45%, rgba(20,0,0,.96) 80%); }
+        .fire-show i { position: absolute; bottom: -12%; font-style: normal; animation: fireRise linear infinite; pointer-events: none; }
+        .fire-aces { display: flex; z-index: 1; }
+        .fire-aces b { width: 82px; height: 118px; margin: 0 -8px; background: #fff; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 2.4rem; box-shadow: 0 0 28px #fbbf24; animation: fireAce .7s cubic-bezier(.2,1.6,.4,1) both; }
+        .fire-show h2 { z-index: 1; font-size: 4rem; color: #fde047; text-shadow: 0 0 12px #f97316, 0 0 40px #ef4444; animation: fireAce .6s 1.3s both, firePulse .5s 1.9s infinite alternate; }
+        .fire-show p { z-index: 1; font-size: 1.3rem; font-weight: 800; }
+        @keyframes fireRise { to { transform: translateY(-120vh) rotate(20deg); opacity: 0; } }
+        @keyframes fireAce { from { transform: scale(3) rotate(220deg); opacity: 0; } to { transform: rotate(var(--r, 0deg)); opacity: 1; } }
+        @keyframes firePulse { to { scale: 1.12; } }
+        @media (prefers-reduced-motion: reduce) { .fire-show *  { animation: none !important; } .fire-show i { display: none; } }
+    </style>
+<style>
+#gameScreen #scoreboardStrip{gap:5px;padding-top:10px}
+#gameScreen #scoreboardStrip>.player-chip{padding:2px 6px;gap:0;line-height:1.25;border-radius:10px}
+#gameScreen #scoreboardStrip .p-name{font-size:.76rem}
+#gameScreen #scoreboardStrip>.player-chip.active .p-name{font-size:.86rem}
+#gameScreen #scoreboardStrip .p-lives{font-size:.68rem;letter-spacing:0}
+#gameScreen #scoreboardStrip>.player-chip.active::before{top:-14px;font-size:.75rem}
+#chatBtn.unread{background:#dc2626}
+#chatPanel{position:fixed;left:8px;right:8px;bottom:70px;max-width:420px;margin:auto;z-index:115;display:none;flex-direction:column;gap:8px;padding:10px;background:#0c3b24;border:1.5px solid var(--border-gold);border-radius:16px;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+#chatPanel.open{display:flex}
+#chatPanel .reacts{display:flex;justify-content:space-between}
+#chatPanel .reacts button{font-size:1.5rem;background:none;border:0;cursor:pointer;padding:4px}
+#chatList{height:26dvh;overflow-y:auto;font-size:.9rem;overflow-wrap:anywhere;user-select:text}
+#chatPanel form{display:flex;gap:6px}
+#chatInput{flex:1;min-width:0;font-size:16px;padding:8px 12px;border-radius:999px;border:1px solid var(--border-gold);background:rgba(0,0,0,.3);color:#fff}
+.chat-pop{position:fixed;left:50%;bottom:22%;translate:-50% 0;z-index:112;max-width:85vw;padding:8px 14px;border-radius:999px;background:rgba(15,23,42,.94);color:#fff;font-weight:700;pointer-events:none;overflow-wrap:anywhere;animation:chatPop 2.6s ease forwards}
+@keyframes chatPop{0%{opacity:0;transform:translateY(20px) scale(.6)}12%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0;transform:translateY(-60px)}}
+</style>
 </head>
 <body>
 
@@ -1113,9 +1143,16 @@
         <button id="openScoreboardBtn" class="bar-btn gold">🏆 Scoreboard</button>
         <button id="soundToggleBtn" class="bar-btn">🔊 An</button>
         <button id="roomBadge" class="bar-btn gold room-badge" title="Raumcode kopieren">Raum: <strong id="roomBadgeCode">----</strong> 📋</button>
+        <button id="chatBtn" class="bar-btn hidden">💬 Chat</button>
         <button id="logBtn" class="bar-btn hidden">📜 Verlauf</button>
         <button id="menuBtn" class="bar-btn hidden">🏠 Menü</button>
     </nav>
+
+    <div id="chatPanel">
+        <div class="reacts"></div>
+        <div id="chatList" aria-live="polite"></div>
+        <form><input id="chatInput" maxlength="120" placeholder="Nachricht" autocomplete="off"><button class="bar-btn gold">Senden</button></form>
+    </div>
 
     <div id="logModal" class="modal-backdrop">
         <div class="modal-card" style="max-width:480px;">
@@ -1617,11 +1654,37 @@
             els.openScoreboardBtn.classList.toggle("hidden", !isMenu);
             els.soundToggleBtn.classList.toggle("hidden", !isMenu);
             els.menuBtn.classList.toggle("hidden", isMenu);
+            const noChat = isMenu || state.mode !== "online";
+            document.getElementById("chatBtn").classList.toggle("hidden", noChat);
+            if (noChat) document.getElementById("chatPanel").classList.remove("open");
             document.getElementById("logBtn").classList.toggle("hidden", name !== "game" && name !== "results");
             if (isMenu) document.getElementById("logModal").classList.remove("open");
             els.roomBadge.classList.toggle("visible", state.mode === "online" && Boolean(state.roomCode) && !isMenu);
             sync();
             showMove();
+            clearTimeout(autoNext);
+            if (name !== "results") return;
+            if (state.lastFire && state.lastFire.seq !== shownFire) { shownFire = state.lastFire.seq; showFire(state.lastFire.name); }
+            const me = state.players.find(p => p.id === state.myPlayerId);
+            if (state.mode === "online" && state.isHost && me?.eliminated && getActivePlayers().length >= 2) {
+                showToast("Du bist raus. Die nächste Runde startet in 10 Sekunden.");
+                autoNext = setTimeout(() => els.nextRoundBtn.click(), 10000);
+            }
+        }
+
+        let autoNext = null, shownFire = 0;
+        function showFire(name) {
+            document.querySelector(".fire-show")?.remove();
+            const el = document.createElement("div");
+            el.className = "fire-show";
+            const flames = Array.from({ length: 36 }, () => `<i style="left:${Math.random() * 100}%;font-size:${1.2 + Math.random() * 2.8}rem;animation-delay:${-Math.random() * 2}s;animation-duration:${1.4 + Math.random() * 1.4}s">🔥</i>`).join("");
+            const aces = ["♠", "♥", "♦"].map((x, i) => `<b style="--r:${(i - 1) * 16}deg;animation-delay:${.2 + i * .35}s;color:${i ? "#dc2626" : "#111"}">A<span>${x}</span></b>`).join("");
+            el.innerHTML = `${flames}<div class="fire-aces">${aces}</div><h2>FEUER!</h2><p></p>`;
+            el.querySelector("p").textContent = `${name} hat drei Asse`;
+            el.onclick = () => el.remove();
+            document.body.appendChild(el);
+            navigator.vibrate?.([100, 60, 100, 60, 400]);
+            setTimeout(() => el.remove(), 5500);
         }
 
         /* ===================== SETUP RENDERING ===================== */
@@ -1717,6 +1780,7 @@
             state.selectedTableIdx = null;
             state.lastResult = null;
             state.lastAnimatedTurnKey = null;
+            state.lastFire = null;
 
             for (const p of state.players) {
                 p.hand = p.eliminated ? [] : [state.deck.pop(), state.deck.pop(), state.deck.pop()];
@@ -2144,6 +2208,8 @@
                 subtext = `Niedrigste Punktzahl: ${minScore} Pkt`;
             }
 
+            if (instantWinnerId && reason === "fire") state.lastFire = { seq: Date.now(), name: state.players.find(x => x.id === instantWinnerId).name };
+
             const statsBatch = [];
             const loserIds = new Set(losers.map(l => l.id));
             const topScore = scored[0].ev.score;
@@ -2243,6 +2309,12 @@
         let net = null, syncTimer = null, lastTurn = "";
         const clean = n => String(n || "").replace(/[<>&"']/g, "").trim().slice(0, 16) || "Spieler";
         const conns = new Map();
+        let busy = false;
+        const TAB = Math.random().toString(36).slice(2);
+        const load = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+        const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+        const device = () => { let d = load("schwimmenDevice"); if (!d) store("schwimmenDevice", d = "p-" + Math.random().toString(36).slice(2, 10)); return d; };
+        const isGuest = p => p.id !== state.myPlayerId && !p.id.startsWith("bot-");
         const PREFIX = "schwimmen31-";
         const send = (msg, to) => { const c = conns.get(net.host ? to : "host"); if (c && c.open) c.send(msg); };
         const newPlayer = (id, name, isBot) => ({ id, name, isBot, lives: state.startLives, eliminated: false, hand: [] });
@@ -2250,11 +2322,11 @@
         function sync() {
             if (!net || !net.host) return;
             clearTimeout(syncTimer);
-            remember({ host: true, code: state.roomCode, name: state.players[0]?.name, state, result: state.screen === "results" ? [els.resultHeadline.textContent, els.resultSubtext.textContent, els.resultsList.innerHTML] : null });
+            remember({ host: true, code: state.roomCode, name: state.players.find(p => p.id === state.myPlayerId)?.name, me: state.myPlayerId, state, result: state.screen === "results" ? [els.resultHeadline.textContent, els.resultSubtext.textContent, els.resultsList.innerHTML] : null });
             syncTimer = setTimeout(() => {
-                for (const pl of state.players.filter(x => x.id.startsWith("p-"))) {
+                for (const pl of state.players.filter(isGuest)) {
                     const s = {};
-                    ["mode","screen","startLives","wishRule","peeking","lastMove","lastBadge","tableCardsFaceDown","awaitingStarterChoice","currentPlayerIdx","knockedByIdx","turnsRemainingAfterKnock","roundNumber","lastActionText","actionLog"].forEach(k => s[k] = state[k]);
+                    ["lastFire","mode","screen","startLives","wishRule","peeking","lastMove","lastBadge","tableCardsFaceDown","awaitingStarterChoice","currentPlayerIdx","knockedByIdx","turnsRemainingAfterKnock","roundNumber","lastActionText","actionLog"].forEach(k => s[k] = state[k]);
                     s.players = state.players.map(x => ({ ...x, hand: x.id === pl.id ? x.hand : [] }));
                     s.deck = Array(state.deck.length).fill(0);
                     s.tableCards = state.tableCardsFaceDown ? [0, 0, 0] : state.tableCards;
@@ -2292,6 +2364,16 @@
                     if (changed && cur.id === state.myPlayerId) triggerTurnAnimation(cur);
                 }
                 if (state.screen === "lobby") renderOnlineLobby();
+            } else if (msg.type === "chat") {
+                if (!net.host) return showChat(msg);
+                if (!pl || Date.now() - (pl.lastChat || 0) < 800) return;
+                pl.lastChat = Date.now();
+                shareChat(pl.name, msg.text);
+            } else if (msg.type === "pause") {
+                showToast("Der Host ist kurz weg. Gleich geht es weiter …");
+            } else if (msg.type === "takeover") {
+                remember({ host: true, ...msg.saved, me: state.myPlayerId, name: state.players.find(p => p.id === state.myPlayerId)?.name });
+                location.reload();
             } else if (msg.type === "join") {
                 if (state.screen !== "lobby" || state.players.length >= 6) return showToast(`${clean(msg.name)} kann erst in einer neuen Partie mitspielen.`);
                 state.players.push(newPlayer(msg.id, clean(msg.name), false));
@@ -2307,6 +2389,7 @@
                 // Verbindung weg: KI übernimmt, bis der Spieler zurück ist.
                 showToast(`${pl.name} ist getrennt, die KI übernimmt.`);
                 pl.isBot = true;
+                if (state.screen === "lobby") { state.players.splice(state.players.indexOf(pl), 1); renderOnlineLobby(); }
                 if (state.screen === "game" && state.players[state.currentPlayerIdx] === pl) { clearTimeout(botTimer); botTimer = setTimeout(runBotTurn, 700); }
                 sync();
             } else if (msg.type === "back") {
@@ -2316,6 +2399,49 @@
                 sync();
             }
         }
+
+        const chatPanel = document.getElementById("chatPanel"), chatBtn = document.getElementById("chatBtn"), chatInput = document.getElementById("chatInput");
+        const REACTIONS = ["👍", "😂", "😮", "😭", "😡", "🔥", "👏"];
+        function showChat({ name, text }) {
+            const line = document.createElement("div"), list = document.getElementById("chatList");
+            line.textContent = `${name}: ${text}`;
+            list.appendChild(line);
+            if (list.children.length > 50) list.firstChild.remove();
+            list.scrollTop = list.scrollHeight;
+            if (chatPanel.classList.contains("open")) return;
+            if (!REACTIONS.includes(text)) chatBtn.classList.add("unread");
+            const pop = document.createElement("div");
+            pop.className = "chat-pop";
+            pop.textContent = line.textContent;
+            document.body.appendChild(pop);
+            setTimeout(() => pop.remove(), 2600);
+        }
+        function shareChat(name, text) {
+            const msg = { type: "chat", name, text: String(text || "").slice(0, 120) };
+            conns.forEach(c => c.open && c.send(msg));
+            showChat(msg);
+        }
+        function say(text) {
+            if (!net || !text) return;
+            if (net.host) shareChat(state.players.find(p => p.id === state.myPlayerId)?.name, text);
+            else send({ type: "chat", text });
+        }
+        chatBtn.addEventListener("click", () => {
+            chatPanel.classList.toggle("open");
+            chatBtn.classList.remove("unread");
+            document.getElementById("chatList").scrollTop = 1e6;
+        });
+        REACTIONS.forEach(e => {
+            const b = document.createElement("button");
+            b.textContent = e;
+            b.onclick = () => { say(e); chatPanel.classList.remove("open"); };
+            chatPanel.querySelector(".reacts").appendChild(b);
+        });
+        chatPanel.querySelector("form").addEventListener("submit", e => {
+            e.preventDefault();
+            say(chatInput.value.trim());
+            chatInput.value = "";
+        });
 
         function enterLobby(code, id) {
             Object.assign(state, { mode: "online", isHost: net.host, roomCode: code, myPlayerId: id });
@@ -2335,10 +2461,11 @@
                 if (saved) {
                     const scr = saved.state.screen;
                     Object.assign(state, saved.state);
-                    enterLobby(code, "host");
-                    state.players.filter(p => p.id.startsWith("p-")).forEach(p => seen.set(p.id, Date.now()));
+                    enterLobby(code, saved.me || "host");
+                    state.players.filter(isGuest).forEach(p => seen.set(p.id, Date.now()));
                     if (saved.result) [els.resultHeadline.textContent, els.resultSubtext.textContent, els.resultsList.innerHTML] = saved.result;
                     switchScreen(scr);
+                    els.nextRoundBtn.style.display = getActivePlayers().length >= 2 ? "inline-flex" : "none";
                     if (state.peeking) setTimeout(finishTake, 3000);
                     if (scr === "game") { renderGame(); botTimer = setTimeout(runBotTurn, 900); }
                 } else {
@@ -2346,35 +2473,54 @@
                     enterLobby(code, "host");
                 }
                 remember({ host: true, code, name });
+                sync();
+                document.addEventListener("visibilitychange", () => {
+                    if (document.hidden) return conns.forEach(c => c.open && c.send({ type: "pause" }));
+                    seen.forEach((t, id) => seen.set(id, Date.now()));
+                    if (peer.disconnected && !peer.destroyed) peer.reconnect();
+                    sync();
+                });
+                let lastCheck = Date.now();
                 setInterval(() => conns.forEach(c => c.open && c.send({ type: "ping" })), 4000);
-                setInterval(() => seen.forEach((t, id) => {
-                    if (!away.has(id) && Date.now() - t > 30000) { away.add(id); onMessage({ type: "leave", id }); }
-                }), 5000);
+                setInterval(() => {
+                    // War der Host selbst eingefroren, darf niemand deswegen rausfliegen
+                    if (document.hidden || Date.now() - lastCheck > 15000) seen.forEach((t, id) => seen.set(id, Date.now()));
+                    lastCheck = Date.now();
+                    seen.forEach((t, id) => {
+                        if (!away.has(id) && Date.now() - t > 60000) { away.add(id); onMessage({ type: "leave", id }); }
+                    });
+                }, 5000);
             });
             peer.on("connection", c => c.on("data", msg => {
                 if (msg.type === "join") {
+                    if (msg.id === state.myPlayerId || msg.id === device()) return c.send({ type: "double" });
                     const known = state.players.some(p => p.id === msg.id);
                     if (!known && (state.screen !== "lobby" || state.players.length >= 6)) return c.send({ type: "full" });
-                    c.pid = msg.id; conns.set(c.pid, c); seen.set(c.pid, Date.now()); away.delete(c.pid);
+                    const prev = conns.get(msg.id);
+                    if (prev && prev !== c && prev.tab !== msg.tab && prev.open) prev.send({ type: "double" });
+                    c.tab = msg.tab; c.pid = msg.id; conns.set(c.pid, c); seen.set(c.pid, Date.now()); away.delete(c.pid);
                     c.send({ type: "welcome" });
                     onMessage(known ? { type: "back", id: c.pid } : msg);
-                } else if (c.pid) {
+                } else if (c.pid && conns.get(c.pid) === c) {
+                    if (msg.type === "quit") { away.add(c.pid); return onMessage({ type: "leave", id: c.pid }); }
                     seen.set(c.pid, Date.now());
                     if (away.delete(c.pid)) onMessage({ type: "back", id: c.pid });
-                    if (msg.type === "action") onMessage({ ...msg, from: c.pid });
+                    if (msg.type === "action" || msg.type === "chat") onMessage({ ...msg, from: c.pid });
                 }
             }));
             peer.on("disconnected", () => setTimeout(() => !peer.destroyed && peer.reconnect(), 2000));
-            peer.on("error", e => { if (!net) { peer.destroy(); if (saved && e.type === "unavailable-id") return setTimeout(() => hostRoom(name, saved), 3000); showToast("Raum konnte nicht erstellt werden: " + e.type); } });
+            peer.on("error", e => { if (!net) { peer.destroy(); busy = !!saved; if (saved && e.type === "unavailable-id") return setTimeout(() => hostRoom(name, saved), 3000); showToast("Raum konnte nicht erstellt werden: " + e.type); } });
         }
 
         function joinRoom(name, code, oldId) {
-            if (code.length !== 4) return showToast("Bitte den 4-stelligen Raumcode eingeben.");
-            const id = oldId || "p-" + Math.random().toString(36).slice(2, 10);
+            if (code.length !== 4) { busy = false; return showToast("Bitte den 4-stelligen Raumcode eingeben."); }
+            const last = load("schwimmenLast");
+            const id = oldId || (last?.code === code && !last.host && last.id) || device();
             const peer = new Peer();
             let joined = false, retry = null, lastHost = Date.now();
             setInterval(() => {
-                if (!joined || peer.destroyed || Date.now() - lastHost < 12000) return;
+                if (!joined || peer.destroyed || Date.now() - lastHost < 20000) return;
+                if (document.hidden) { lastHost = Date.now(); return; }
                 lastHost = Date.now();
                 const old = conns.get("host"); conns.delete("host"); old?.close(); dial();
             }, 4000);
@@ -2384,27 +2530,37 @@
                 if (peer.disconnected) { peer.reconnect(); retry = setTimeout(dial, 2000); return; }
                 const c = peer.connect(PREFIX + code, { reliable: true });
                 conns.set("host", c);
-                c.on("open", () => c.send({ type: "join", id, name }));
+                c.on("open", () => c.send({ type: "join", id, name, tab: TAB }));
                 c.on("data", msg => {
                     lastHost = Date.now();
-                    if (msg.type === "full") { showToast("Raum ist voll oder die Partie läuft schon."); peer.destroy(); }
+                    if (conns.get("host") !== c) return;
+                    if (msg.type === "full" || msg.type === "double") {
+                        showToast(msg.type === "full" ? "Raum ist voll oder die Partie läuft schon." : "Dieses Gerät ist schon in der Lobby.");
+                        busy = false; peer.destroy(); sessionStorage.removeItem("schwimmen");
+                    }
                     else if (msg.type === "welcome") { if (!joined) { joined = true; net = { host: false }; enterLobby(code, id); remember({ host: false, code, name, id }); } }
                     else onMessage(msg);
                 });
                 c.on("close", () => { if (!peer.destroyed && conns.get("host") === c) { showToast("Verbindung unterbrochen, verbinde neu …"); retry = setTimeout(dial, 2000); } });
             };
             peer.on("open", dial);
+            document.addEventListener("visibilitychange", () => {
+                if (document.hidden || !joined || peer.destroyed) return;
+                lastHost = Date.now();
+                if (conns.get("host")?.open) send({ type: "ping" }); else dial();
+            });
             peer.on("error", e => {
                 if (joined) { retry = setTimeout(dial, 3000); return; }
                 showToast(e.type === "peer-unavailable" ? "Raum nicht gefunden." : "Verbindung fehlgeschlagen: " + e.type);
-                peer.destroy();
+                busy = false; peer.destroy();
             });
             setInterval(() => send({ type: "ping" }), 5000);
         }
 
         function connect(host) {
             if (!window.Peer) return showToast("PeerJS nicht geladen. Internet prüfen und neu laden.");
-            if (net) return;
+            if (net || busy) return;
+            busy = true;
             const name = clean(els.onlineNameInput.value);
             if (host) hostRoom(name);
             else joinRoom(name, els.joinCodeInput.value.trim().toUpperCase());
@@ -2422,7 +2578,7 @@
         els.addBotOnlineBtn.addEventListener("click", () => {
             if (state.players.length >= 6) return showToast("Maximal 6 Spieler.");
             const n = state.players.length + 1;
-            state.players.push(newPlayer(`bot-${n}`, `KI ${n}`, true));
+            state.players.push(newPlayer(`bot-${Date.now()}`, `KI ${n}`, true));
             renderOnlineLobby(); sync();
         });
         els.startOnlineGameBtn.addEventListener("click", () => {
@@ -2450,13 +2606,29 @@
             state.roundNumber++;
             startRoundLogic();
         });
-        const leave = () => {
+        const doLeave = () => {
+            let delay = 0;
+            if (net && !net.host) send({ type: "quit" });
+            if (net && net.host) {
+                const me = state.players.find(p => p.id === state.myPlayerId);
+                const next = state.players.find(p => isGuest(p) && !p.isBot && conns.get(p.id)?.open);
+                if (next) {
+                    if (state.screen === "lobby") state.players.splice(state.players.indexOf(me), 1);
+                    else me.isBot = true;
+                    const result = state.screen === "results" ? [els.resultHeadline.textContent, els.resultSubtext.textContent, els.resultsList.innerHTML] : null;
+                    send({ type: "takeover", saved: { code: state.roomCode, state, result } }, next.id);
+                    store("schwimmenLast", { host: false, code: state.roomCode, name: me.name, id: me.id, ts: Date.now() });
+                    clearTimeout(syncTimer);
+                    delay = 500;
+                }
+            }
             clearTimeout(botTimer);
             Sound.play("click");
             sessionStorage.removeItem("schwimmen");
-            if (net) location.href = location.pathname;
+            if (net) setTimeout(() => location.href = location.pathname, delay);
             else switchScreen("setup");
         };
+        const leave = () => net ? showConfirm("Raum verlassen?", "Du kannst danach über „Wieder beitreten“ zurückkommen.", doLeave) : doLeave();
         els.newGameBtn.addEventListener("click", leave);
         els.menuBtn.addEventListener("click", leave);
         document.getElementById("logBtn").addEventListener("click", () => { renderLog(); document.getElementById("logModal").classList.add("open"); });
@@ -2530,7 +2702,7 @@
             showMoveStage(m, state.players[i].name, box);
         }
 
-        function remember(data) { try { sessionStorage.setItem("schwimmen", JSON.stringify(data)); } catch (e) {} }
+        function remember(data) { try { sessionStorage.setItem("schwimmen", JSON.stringify(data)); } catch (e) {} store("schwimmenLast", { ...data, ts: Date.now() }); }
 
         let turnTimer = null, timerKey = "";
         function armTimer(p) {
@@ -2550,10 +2722,26 @@
         try {
             const old = JSON.parse(sessionStorage.getItem("schwimmen"));
             if (old && window.Peer) {
+                busy = true;
                 showToast("Verbinde wieder mit deinem Raum …");
                 if (old.host) hostRoom(old.name, old.state && old); else joinRoom(old.name, old.code, old.id);
             }
         } catch (e) {}
+
+        const last = load("schwimmenLast");
+        if (last && !busy && Date.now() - last.ts < 3 * 3600000) {
+            const b = document.createElement("button");
+            b.className = "action-btn";
+            b.style.cssText = "width:100%;margin-bottom:10px";
+            b.textContent = `↩️ Wieder beitreten (Raum ${last.code})`;
+            b.onclick = () => {
+                if (net || busy || !window.Peer) return;
+                busy = true;
+                if (last.host) hostRoom(last.name, last.state && last); else joinRoom(last.name, last.code, last.id);
+            };
+            els.onlineSetup.prepend(b);
+            els.tabOnline.click();
+        }
 
         els.soundToggleBtn.addEventListener("click", () => {
             Sound.enabled = !Sound.enabled;
