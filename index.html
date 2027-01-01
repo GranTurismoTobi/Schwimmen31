@@ -935,8 +935,36 @@
 @keyframes chatPop{0%{opacity:0;transform:translateY(20px) scale(.6)}12%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0;transform:translateY(-60px)}}
 </style>
 <style>.bottom-bar{flex-wrap:wrap}#hostPanel{display:none}#hostPanel.open{display:flex;flex-direction:column;gap:8px;position:fixed;left:8px;right:8px;bottom:70px;max-width:420px;margin:auto;z-index:116;padding:12px;background:#0c3b24;border:1.5px solid var(--border-gold);border-radius:16px;color:#fff}</style>
+<style>
+.bottom-bar{height:auto;flex-wrap:wrap;gap:6px;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px))}
+.bottom-bar .bar-btn{padding:7px 11px;font-size:.8rem}
+.bottom-bar #muteBtn:not(.hidden){order:-1;flex:1 0 100%;justify-content:center;padding:12px;font-size:1rem;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.bottom-bar #muteBtn.talking{background:#16a34a;border-color:#fff}
+</style>
 </head>
 <body>
+<style>
+html.locked body>*:not(#gate){visibility:hidden!important}
+#gate{display:none}
+html.locked #gate{display:flex;position:fixed;inset:0;z-index:999;background:#0c3b24;color:#fff;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;font-family:sans-serif}
+#gate input,#gate button{font-size:1.1rem;padding:12px 16px;border-radius:12px;border:1px solid #fcd34d;width:100%;max-width:280px}
+#gate button{background:#fcd34d;color:#10231a;font-weight:800}
+</style>
+<form id="gate"><h2>🔒 Schwimmen</h2><input type="password" placeholder="Passwort" autocomplete="current-password" required><button>Öffnen</button><p role="alert"></p></form>
+<script>
+(() => {
+    const HASH = "e0550f209134e6202f5ffaa7733a9aa0bb20c1f25d106559b16290b685fa07ba", gate = document.getElementById("gate"), root = document.documentElement;
+    try { if (localStorage.getItem("schwimmenGate") === HASH) return; } catch (e) {}
+    root.classList.add("locked");
+    gate.onsubmit = async e => {
+        e.preventDefault();
+        const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(gate.querySelector("input").value));
+        if ([...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("") !== HASH) return gate.querySelector("p").textContent = "Falsches Passwort.";
+        try { localStorage.setItem("schwimmenGate", HASH); } catch (e) {}
+        root.classList.remove("locked");
+    };
+})();
+</script>
 
     <!-- Spielerwechsel-Animation Banner -->
     <div id="turnBanner" class="turn-banner"></div>
@@ -1146,7 +1174,7 @@
         <button id="roomBadge" class="bar-btn gold room-badge" title="Raumcode kopieren">Raum: <strong id="roomBadgeCode">----</strong> 📋</button>
         <button id="chatBtn" class="bar-btn hidden">💬 Chat</button>
         <button id="voiceBtn" class="bar-btn hidden">🎙️ Voice</button>
-        <button id="muteBtn" class="bar-btn hidden">🔈 Mikro an</button>
+        <button id="muteBtn" class="bar-btn hidden">🎤 Gedrückt halten zum Sprechen</button>
         <button id="hostBtn" class="bar-btn hidden">👑 Host</button>
         <button id="logBtn" class="bar-btn hidden">📜 Verlauf</button>
         <button id="menuBtn" class="bar-btn hidden">🏠 Menü</button>
@@ -2747,12 +2775,14 @@
         }
         function hookCall(call) {
             if (!call) return;
-            const audio = new Audio();
+            const audio = document.createElement("audio");
+            audio.className = "voice";
+            document.body.appendChild(audio);
             audio.autoplay = true;
             calls.get(call.peer)?.close();
             calls.set(call.peer, call);
             call.on("stream", st => { audio.srcObject = st; audio.play().catch(() => {}); });
-            call.on("close", () => audio.srcObject = null);
+            call.on("close", () => audio.remove());
         }
         $("voiceBtn").addEventListener("click", async () => {
             if (mic) {
@@ -2769,15 +2799,22 @@
                 if (net.host) conns.forEach(c => c.open && c.send(msg)); else send(msg);
             }
             $("voiceBtn").textContent = mic ? "📴 Voice aus" : "🎙️ Voice";
-            $("muteBtn").textContent = "🔈 Mikro an";
+            talk(false);
             $("muteBtn").classList.toggle("hidden", !mic);
         });
-        $("muteBtn").addEventListener("click", () => {
+        // Push-to-Talk: Mikro ist nur offen, solange der Knopf gedrückt ist
+        function talk(on) {
             const t = mic?.getAudioTracks()[0];
-            if (!t) return;
-            t.enabled = !t.enabled;
-            $("muteBtn").textContent = t.enabled ? "🔈 Mikro an" : "🔇 Stumm";
-        });
+            if (t) t.enabled = on;
+            $("muteBtn").classList.toggle("talking", on);
+            $("muteBtn").textContent = on ? "🔴 Du sprichst …" : "🎤 Gedrückt halten zum Sprechen";
+        }
+        $("muteBtn").addEventListener("pointerdown", e => { e.preventDefault(); $("muteBtn").setPointerCapture(e.pointerId); talk(true); });
+        ["pointerup", "pointercancel", "lostpointercapture"].forEach(n => $("muteBtn").addEventListener(n, () => talk(false)));
+        $("muteBtn").addEventListener("contextmenu", e => e.preventDefault());
+        document.addEventListener("visibilitychange", () => talk(false));
+        // Blockierte Wiedergabe beim nächsten Antippen nachholen
+        document.addEventListener("pointerdown", () => document.querySelectorAll("audio.voice").forEach(a => a.play().catch(() => {})));
 
         const doLeave = () => {
             let delay = 0;
@@ -2936,6 +2973,10 @@
         // Initialisierung
         renderSetupSelectors();
         switchScreen("setup");
+
+        // Platz unter dem Spielfeld passt sich der Höhe der Fußleiste an
+        const bar = document.querySelector(".bottom-bar");
+        new ResizeObserver(() => document.body.style.paddingBottom = bar.offsetHeight + 16 + "px").observe(bar);
 
         navigator.serviceWorker?.register("sw.js").catch(() => {});
         window.addEventListener("beforeinstallprompt", e => {
