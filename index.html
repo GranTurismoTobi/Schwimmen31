@@ -2829,7 +2829,7 @@ html.locked #gate{display:flex;position:fixed;inset:0;z-index:999;background:#0c
             if (net) setTimeout(() => location.href = location.pathname, delay);
             else switchScreen("setup");
         };
-        const leave = () => net ? showConfirm("Raum verlassen?", "Du kannst danach über „Wieder beitreten“ zurückkommen.", doLeave) : doLeave();
+        const leave = () => net ? showConfirm("Raum verlassen?", "Du kannst danach mit dem Raumcode wieder beitreten.", doLeave) : doLeave();
         els.newGameBtn.addEventListener("click", leave);
         els.menuBtn.addEventListener("click", leave);
         document.getElementById("logBtn").addEventListener("click", () => { renderLog(); document.getElementById("logModal").classList.add("open"); });
@@ -2928,21 +2928,6 @@ html.locked #gate{display:flex;position:fixed;inset:0;z-index:999;background:#0c
                 if (old.host) hostRoom(old.name, old.state && old); else joinRoom(old.name, old.code, old.id);
             }
         } catch (e) {}
-
-        const last = load("schwimmenLast");
-        if (last && !busy && Date.now() - last.ts < 3 * 3600000) {
-            const b = document.createElement("button");
-            b.className = "action-btn";
-            b.style.cssText = "width:100%;margin-bottom:10px";
-            b.textContent = `↩️ Wieder beitreten (Raum ${last.code})`;
-            b.onclick = () => {
-                if (net || busy || !window.Peer) return;
-                busy = true;
-                if (last.host) hostRoom(last.name, last.state && last); else joinRoom(last.name, last.code, last.id);
-            };
-            els.onlineSetup.prepend(b);
-            els.tabOnline.click();
-        }
 
         els.soundToggleBtn.addEventListener("click", () => {
             Sound.enabled = !Sound.enabled;
